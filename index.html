@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Управление Манипулятором</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #f0f2f5;
+            margin: 0;
+        }
+
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            width: 300px;
+        }
+
+        h2 { margin-bottom: 20px; color: #333; }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 8px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+
+        #connectBtn {
+            background-color: #007bff;
+            color: white;
+        }
+        #connectBtn:hover { background-color: #0056b3; }
+        #connectBtn:disabled { background-color: #ccc; cursor: not-allowed; }
+
+        #powerBtn {
+            background-color: #28a745; /* Зеленый - ВКЛ */
+            color: white;
+        }
+        #powerBtn:disabled { background-color: #ccc; cursor: not-allowed; }
+        
+        /* Класс для состояния ВЫКЛ */
+        .off-state {
+            background-color: #dc3545 !important; /* Красный - ВЫКЛ */
+        }
+
+        .status {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Блютуз Контроллер</h2>
+        
+        <button id="connectBtn">🔌 Подключить Bluetooth</button>
+        
+        <button id="powerBtn" disabled>🔴 ВКЛ / ВЫКЛ</button>
+        
+        <div class="status" id="statusText">Не подключено</div>
+    </div>
+
+    <script>
+        // Настройки Bluetooth
+        // ВАЖНО: Замените этот UUID на UUID вашего сервиса, если он отличается.
+        // Для ESP32 часто используется стандартный UART сервис.
+        const SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb'; 
+        const CHARACTERISTIC_UUID = '0000ffe1-0000-1000-8000-00805f9b34fb';
+
+        let bluetoothDevice;
+        let characteristic;
+        let isPowerOn = false;
+
+        const connectBtn = document.getElementById('connectBtn');
+        const powerBtn = document.getElementById('powerBtn');
+        const statusText = document.getElementById('statusText');
+
+        // 1. Функция подключения
+        connectBtn.addEventListener('click', async () => {
+            try {
+                statusText.innerText = "Поиск устройств...";
+                
+                // Запрос устройства
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ services: [SERVICE_UUID] }]
+                });
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+                statusText.innerText = "Подключение...";
+                
+                // Подключение к GATT серверу
+                const server = await bluetoothDevice.gatt.connect();
+                
+                // Получение сервиса
+                const service = await server.getPrimaryService(SERVICE_UUID);
+                
+                // Получение характеристики для записи
+                characteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+                statusText.innerText = "✅ Подключено!";
+                connectBtn.disabled = true;
+                powerBtn.disabled = false;
+
+            } catch (error) {
+                console.error(error);
+                statusText.innerText = "❌ Ошибка: " + error.message;
+            }
+        });
+
+        // 2. Логика кнопки ВКЛ/ВЫКЛ
+        powerBtn.addEventListener('click', async () => {
+            if (!characteristic) return;
+
+            try {
+                isPowerOn = !isPowerOn; // Переключаем состояние
+                
+                // Формируем команду: 1 - ВКЛ, 0 - ВЫКЛ
+                const command = isPowerOn ? 1 : 0;
+                
+                // Отправляем данные (как массив байтов)
+                await characteristic.writeValue(new Uint8Array([command]));
+
+                // Обновляем вид кнопки
+                if (isPowerOn) {
+                    powerBtn.innerText = "✅ ВКЛЮЧЕНО";
+                    powerBtn.classList.remove('off-state');
+                } else {
+                    powerBtn.innerText = "🔴 ВЫКЛЮЧЕНО";
+                    powerBtn.classList.add('off-state');
+                }
+
+            } catch (error) {
+                console.error('Ошибка отправки:', error);
+                statusText.innerText = "❌ Ошибка отправки";
+            }
+        });
+
+        // Обработка отключения
+        function onDisconnected(event) {
+            const device = event.target;
+            statusText.innerText = `Устройство ${device.name} отключено.`;
+            connectBtn.disabled = false;
+            powerBtn.disabled = true;
+            powerBtn.innerText = "🔴 ВКЛ / ВЫКЛ";
+            powerBtn.classList.remove('off-state');
+            isPowerOn = false;
+        }
+    </script>
+</body>
+</html>
